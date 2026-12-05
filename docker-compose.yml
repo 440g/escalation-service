@@ -1,0 +1,49 @@
+x-app: &app
+  build: .
+  image: pheacs:latest
+  environment:
+    DATABASE_URL: postgresql://pheacs:pheacs@postgres:5432/pheacs
+    REDIS_URL: redis://redis:6379/0
+    MODEL_PATH: /app/models/risk.joblib
+    POLICY: ${POLICY:-fifo}
+    SCORE_SOURCE: ${SCORE_SOURCE:-predicted}
+    PERTURB_SIGMA: ${PERTURB_SIGMA:-0.5}
+    AGING_HORIZON: ${AGING_HORIZON:-1.2}
+    AGING_CAP: ${AGING_CAP:-12}
+    LEASE_SECONDS: ${LEASE_SECONDS:-30}
+  volumes:
+    - ./models:/app/models:ro
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: pheacs, POSTGRES_PASSWORD: pheacs, POSTGRES_DB: pheacs}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "pheacs"], interval: 2s, retries: 15}
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 15}
+
+  api:
+    <<: *app
+    command: ["sh", "-c", "uvicorn pheacs.api:app --host 0.0.0.0 --port 8000 --workers ${API_PROCESSES:-2} --log-level warning"]
+    ports: ["8000:8000"]
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "pheacs.worker"]
+    deploy: {replicas: "${WORKERS:-2}"}
+
+  maintainer:
+    <<: *app
+    command: ["python", "-m", "pheacs.maintainer"]
+
+volumes:
+  pgdata:

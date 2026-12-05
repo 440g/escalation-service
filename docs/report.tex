@@ -1,0 +1,123 @@
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\emergencystretch=3em
+
+\title{\textbf{Prioritizing Human Escalation in AI Customer Support}}
+\author{Minseo Kim\\[2pt]
+\small Code: \url{https://github.com/440g/escalation-service}\\
+\small Video: \url{https://drive.google.com/file/d/1ULyoQjwRA3qENydY2_WhG-yFAorVvpzd/view?usp=sharing}}
+\begin{document}
+\maketitle
+
+\section{Project Goals}
+AI customer-support systems handle routine requests, but some conversations require human authority or involve repeated failures. When human agents are scarce, all escalation requests cannot all be served immediately. The system must decide which eligible request to handle next while balancing urgent response and fairness.
+
+\textbf{Objective.} Build a reproducible, containerized prototype that (1) receives simulated customer-support conversations through an HTTP API, (2) uses a lightweight classical machine learning classifier trained on observable conversation prefixes from TAU-USI to estimate the probability of task failure, (3) incorporates these predictions into escalation-priority scores, (4) schedules eligible requests under configurable policies using capacity-limited simulated human workers, and (5) evaluates how prediction errors and changing traffic loads affect scheduling performance. Building a complete chatbot is outside the scope of the project.
+
+\textbf{Project question and assumption.} Under what load conditions does severity-aware scheduling improve time-to-human over FIFO, and when do prediction error, traffic bursts, or long waits negate those gains? The project connects imperfect AI-generated signals to measurable distributed-service behavior, rather than assuming an ML score automatically improves outcomes. The basic assumption here is that ML score and schedulers are considered as unreliable, it can be worse than a simple FIFO.
+
+\textbf{What was accomplished.} All five objectives were built: a Compose deployment (FastAPI, PostgreSQL, Redis, $N$ workers, a maintainer) started with one command; a TAU-USI failure-risk classifier served inside the API; FIFO, severity and capped-aging policies with three score sources (model, reference label, label plus controlled noise); crash-consistent claiming across two stores verified by killing containers; and experiments on identical seeded traffic in a simulator and on the live system. \textbf{Main finding:} with an accurate score, severity scheduling cuts urgent p95 time-to-human by $3.7\times$ at medium load and $84\times$ under overload, but with the trained model (ROC-AUC 0.53) it is worse than FIFO for everyone. The assumption was confirmed.
+
+\section{Specific Software and Hardware Components}
+\textbf{Why this meets the cloud-technology requirement:}
+\begin{itemize}
+    \item \textbf{RPC / API Interfaces:} Python, FastAPI; HTTP request intake, risk-score handling, and request/queue status endpoints.
+    \item \textbf{Message Marshalling:} Pydantic and JSON; validated request and response schemas shared by client and server.
+    \item \textbf{Databases:} PostgreSQL; request records, predicted risk scores, processing status, and timestamps.
+    \item \textbf{Key-Value Stores:} Redis; priority-ordered pending requests using sorted sets and concurrent access by simulated workers.
+    \item \textbf{Containers:} Docker and Docker Compose; API, Redis, PostgreSQL, simulated human-worker and maintainer services deployed on a single host.
+\end{itemize}
+
+\textbf{Additional Software:} Python and scikit-learn for lightweight task-failure prediction; Python scheduling module for FIFO and priority-based policies; Python experiment harness (discrete-event simulator and async load generator) for synthetic traffic generation and performance evaluation.
+
+\textbf{Hardware:} A local CPU-based computer capable of running multiple Docker containers. No GPU is required. Measurements used a 4-vCPU, 16\,GB Linux VM with the load generator on the same host.
+
+\textbf{Component details} (purpose; why chosen, with advantages and disadvantages; interactions):
+
+\textbf{FastAPI.} \textit{Purpose:} \texttt{POST /requests}, \texttt{GET /requests/\{id\}}, \texttt{/queue}, \texttt{/runs/\{id\}}; each response carries a server-side timing breakdown used to find bottlenecks. \textit{Why:} the caller needs an immediate ticket id while the slow part (a human) waits behind the queue. Simple, debuggable with curl, scalable with more uvicorn processes; but Python request handling is CPU-heavy and collapses past about 32 concurrent connections. \textit{Interactions:} calls the risk model in-process, inserts into PostgreSQL, pushes to Redis.
+
+\textbf{Pydantic + JSON.} \textit{Purpose:} one schema module shared by API, load generator and tests; invalid payloads are rejected with 422 before any state changes. \textit{Why:} human-readable for debugging and the demo; larger and slower than protobuf, but parsing a few KB is never the bottleneck. \textit{Interactions:} every API call; \texttt{Ticket} mirrors the database row.
+
+\textbf{PostgreSQL.} \textit{Purpose:} source of truth: state (\texttt{queued} $\rightarrow$ \texttt{claimed} $\rightarrow$ \texttt{done}), score, worker, lease, timestamps, plus an append-only \texttt{events} table. \textit{Why:} transitions must be durable and conditional: every update is \texttt{UPDATE ... WHERE status = <expected>} and intake is \texttt{INSERT ... ON CONFLICT DO NOTHING}, so retries and duplicates are harmless. Its disadvantages are a round trip and WAL write per intake and claim (the largest in-handler cost under load) and a single node. \textit{Interactions:} written by the API, workers and maintainer; read by the maintainer to rebuild Redis.
+
+\textbf{Redis sorted sets.} \textit{Purpose:} the scheduling index, scored by policy priority. A Lua script atomically pops the top id into an \texttt{inflight} set with a lease deadline, so concurrent workers never take the same request. \textit{Why:} picking the top request is $O(\log n)$, while a list queue (RabbitMQ, SQS) cannot be reordered. However, Redis may lose its contents, shares no transaction with PostgreSQL, and does not update time-varying priorities. \textit{Interactions:} API pushes, workers pop, maintainer repairs and rescores.
+
+\textbf{Docker Compose.} \textit{Purpose:} one image serving three roles (\texttt{api}, \texttt{worker}, \texttt{maintainer}) plus \texttt{postgres} and \texttt{redis}, with health-checked startup. \texttt{WORKERS}, \texttt{POLICY} and \texttt{SCORE\_SOURCE} change the deployment without code changes. \textit{Why:} it gives a reproducible single-command deployment, and \texttt{docker kill} makes failure injection trivial. The disadvantage is that all containers compete for the same 4 cores. \textit{Interactions:} hosts and wires every service.
+
+\textbf{Risk model.} \textit{Purpose:} TF-IDF and class-balanced logistic regression on the visible prefix up to the 1st, 2nd or 3rd user message (tool output removed, tool calls kept as tokens); label is task failure. \textit{Why:} millisecond inference inline with no GPU, consistent with TAU-USI terms (no LLM training). However, it sees only words, and here it is too weak to help (holdout ROC-AUC 0.53). \textit{Interactions:} loaded by each API process; its probability becomes the PostgreSQL score and the Redis priority.
+
+\textbf{Worker and maintainer.} \textit{Purpose:} a worker simulates one human agent (claim, sleep for the service time, complete). The maintainer runs every second, repairs every state a crash can leave (Table~\ref{tab:repair}) and rescores aging priorities. \textit{Why:} pull-based workers scale by adding replicas, and a lease plus one idempotent repair loop is simpler than a distributed transaction. However, recovery waits up to one lease (30\,s), and a slow worker can still handle a request twice. \textit{Interactions:} Redis and PostgreSQL only.
+
+\section{Architectural Diagram}
+\begin{figure}[htbp]
+    \centering
+    \makebox[\textwidth][c]{\includegraphics[width=1.2\textwidth]{architecture.png}}
+    \caption{Components and the numbered steps of one request; grey arrows are the maintainer's repair path.}
+\end{figure}
+
+\section{Interaction Between Components}
+\textbf{1. Intake and persistence.} FastAPI gets and validates the request, scores it with the risk model and records it in PostgreSQL before placing eligible tickets in Redis. Non-escalated requests are recorded but not placed in the human queue.
+
+\textbf{2. Policy-specific enqueue.} With higher numbers denoting higher urgency. FIFO uses arrival ordering; severity-first uses a fixed input score; aging adds a wait-time term. Periodic rescoring or a pre-dispatch refresh is required because Redis does not automatically update a time-varying key. Equal-rate unbounded linear aging would preserve relative ordering among requests already waiting, so its fairness benefit must not be assumed. The implemented aging term therefore stops growing after a cap, and the maintainer rescores the queue every second.
+
+\textbf{3. Claim and service.} Each available worker atomically removes the highest-ranked pending ticket and records a claim with a lease in PostgreSQL before simulated processing. Because Redis and PostgreSQL do not share a transaction, claim failures can leave inconsistent states; request IDs, idempotent state transitions, and a recovery loop reconcile pending/claimed records and requeue expired unfinished work. Completion records assignment and finish timestamps.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{|p{3.4cm}|p{3.4cm}|p{4.0cm}|}
+\hline
+\textbf{Crash point} & \textbf{Left behind} & \textbf{Repair} \\ \hline
+API after INSERT, before ZADD & queued row missing from Redis & re-ZADD \\ \hline
+Worker after pop, before claim & id stuck in \texttt{inflight} & drop, re-ZADD \\ \hline
+Worker after claim & \texttt{claimed} row & lease expiry $\rightarrow$ \texttt{queued} \\ \hline
+Redis restart & empty queue & rebuild from PostgreSQL \\ \hline
+Slow worker past lease & request re-assigned & late completion rejected \\ \hline
+\end{tabular}
+\caption{Failure points repaired by the maintainer.}
+\label{tab:repair}
+\end{table}
+
+\section{Debugging, Training, and Testing}
+\textbf{Debugging and correctness.} Unit tests (15) cover score bounds, FIFO ordering, eligibility rules, priority direction, aging behavior, prefix extraction and simulator correctness. Integration tests (8) run the API--PostgreSQL--Redis--worker pipeline: duplicate submission, concurrent claims (8 workers, 60 requests, each claimed once), worker death between pop and DB update and after claim, Redis data loss and aging rescore. A live chaos run submitted every request twice, killed a worker holding a claim, and restarted Redis and PostgreSQL: 40/40 requests were done exactly once with 0 lost. Failover is at-least-once, not exactly-once: a request can be handled twice after a lease expiry, but it reaches \texttt{done} once and the duplicate is logged.
+
+Unique request IDs, structured JSON logs, the \texttt{events} table and per-request timings located the bugs. The simulator and live system share the policy code and seeded workload, so any disagreement points to a systems bug. Two examples: the first live replay showed identical results for every policy because Compose variables never reached the containers (found through \texttt{/health}, fixed under \texttt{environment:}); and after a PostgreSQL restart the pools handed out dead connections, causing HTTP 500 (fixed by checking connections and returning 503 so clients retry).
+
+\textbf{Data and lightweight ML.} The 495 TAU-USI conversations were split 75/25 by task before prefixes were generated, so no task appears in both sets. Features were chosen by grouped cross-validation on the training split only, and the holdout was evaluated once (ROC-AUC 0.53, close to chance). Task outcomes serve as proxy labels for failure risk rather than direct ground-truth escalation urgency. The project uses classical machine learning methods rather than training or fine-tuning an LLM, consistent with the applicable TAU-USI usage restrictions.
+
+\section{Workload and Bottlenecks}
+\textbf{System capacity (live).} One client reaches about 160 requests/s at 6\,ms each (model 1\,ms, PostgreSQL 2\,ms, Redis 0.3\,ms, the rest HTTP). Four API processes reach about 400/s, after which the 4 cores are saturated. Past 32 concurrent connections throughput \emph{falls} (128 connections: 106--142/s) while server-side work stays under 40\,ms. A Redis-only endpoint collapses the same way, so the bottleneck is HTTP connection handling and CPU contention, not the scheduler. Workers scale linearly (4.8 to 141 completions/s from 1 to 32 workers at 0.2\,s service). In practice the human pool, not the datacenter, is the binding constraint, which is why scheduling policy matters.
+
+\textbf{Controlled policy comparison.} Held-out TAU-USI conversations, Poisson arrivals and log-normal service times (mean 60\,s) were replayed at low, medium ($\rho=0.8$), overload ($\rho=1.2$) and burst load, 2000 requests $\times$ 5 seeds with identical arrivals for every policy. ``Urgent'' means the task actually failed.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\begin{tabular}{|p{2.9cm}|r|r|r|r|r|}
+\hline
+\textbf{Policy} & \textbf{\shortstack{Medium\\urgent}} & \textbf{\shortstack{Medium\\non-urg.}} & \textbf{\shortstack{Overload\\urgent}} & \textbf{\shortstack{Overload\\non-urg.}} & \textbf{\shortstack{Overload\\longest}} \\ \hline
+A FIFO & 295 & 301 & 10,285 & 10,244 & 10,806 \\ \hline
+B severity, reference & \textbf{79} & 507 & \textbf{123} & 16,030 & 16,630 \\ \hline
+C severity, model & 376 & 385 & 36,685 & 37,603 & 57,033 \\ \hline
+C severity, noisy $\sigma=0.5$ & 107 & 637 & 468 & 29,374 & 31,967 \\ \hline
+D aging, reference & 262 & 327 & 668 & 15,688 & 16,338 \\ \hline
+\end{tabular}
+\caption{p95 time-to-human (s), 2 workers. Full sweeps are in \texttt{results/}.}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.49\textwidth]{sim_error_sweep.png}\hfill
+    \includegraphics[width=0.49\textwidth]{sim_backlog.png}
+    \caption{Left: urgent p95 against score quality (red point: trained model). Right: total and urgent backlog during a burst.}
+\end{figure}
+
+With an accurate score, the urgent gain grows with load, and non-urgent requests pay for it. With the trained model the continuous but uninformative scores impose an arbitrary order, so some requests starve and every group is worse than FIFO. The noise sweep shows severity beats FIFO only above about AUC 0.70 at medium load and 0.85 under overload. Aging bounds starvation but gives up most of the urgency gain. Adding workers helps everyone (2 to 4 workers halves FIFO's urgent p95 and longest wait), while policy only redistributes waiting. Replaying the same workload through the live deployment reproduced the simulator within 7\% for every policy.
+
+\section{Capabilities and Limits}
+\textbf{Capabilities.} The system accepts about 160 escalations/s from one client and about 400/s with 4 API processes. It scales human capacity linearly to at least 16 workers. It survives worker crashes, Redis loss, PostgreSQL restarts and duplicate submissions without losing or double-completing a request, and it switches policy and score source by configuration.
+
+\textbf{Limits.} Everything runs on one host, and PostgreSQL and Redis are single instances, so PostgreSQL is a single point of failure and intake returns 503 while it is down. Python HTTP intake collapses past about 32 connections; a load balancer, more replicas and PgBouncer would address this. A worker slower than its lease is not stopped, so a request may be handled twice (detected, not prevented). The maintainer's rescoring is $O(n)$ per second. The classifier is near chance and task failure is only a proxy for urgency, so FIFO or aging is the safe default until a score well above AUC 0.8 exists. The simulation assumes Poisson arrivals, urgency-independent service times and no abandonment.
+
+\end{document}

@@ -1,0 +1,54 @@
+
+== low, 2 workers (mean over seeds) ==
+A_fifo                   p50_urgent=     0.0  p95_urgent=    76.0  p95_non_urgent=    73.7  max_wait=   226.4
+B_severity_reference     p50_urgent=     0.0  p95_urgent=    49.1  p95_non_urgent=    93.9  max_wait=   338.3
+C_severity_predicted     p50_urgent=     0.0  p95_urgent=    73.5  p95_non_urgent=    71.3  max_wait=   533.6
+C_severity_perturbed     p50_urgent=     0.0  p95_urgent=    50.4  p95_non_urgent=    94.6  max_wait=   404.9
+D_aging_predicted        p50_urgent=     0.0  p95_urgent=    75.7  p95_non_urgent=    75.2  max_wait=   229.1
+D_aging_reference        p50_urgent=     0.0  p95_urgent=    55.4  p95_non_urgent=    90.7  max_wait=   266.3
+
+== medium, 2 workers (mean over seeds) ==
+A_fifo                   p50_urgent=    46.2  p95_urgent=   294.8  p95_non_urgent=   301.0  max_wait=   555.3
+B_severity_reference     p50_urgent=    15.9  p95_urgent=    79.1  p95_non_urgent=   506.9  max_wait=   891.8
+C_severity_predicted     p50_urgent=    17.7  p95_urgent=   376.1  p95_non_urgent=   385.0  max_wait=  3400.0
+C_severity_perturbed     p50_urgent=    13.8  p95_urgent=   107.0  p95_non_urgent=   637.4  max_wait=  1567.5
+D_aging_predicted        p50_urgent=    46.1  p95_urgent=   297.9  p95_non_urgent=   303.9  max_wait=   557.1
+D_aging_reference        p50_urgent=    31.6  p95_urgent=   261.9  p95_non_urgent=   327.2  max_wait=   564.9
+
+== overload, 2 workers (mean over seeds) ==
+A_fifo                   p50_urgent=  5363.2  p95_urgent= 10285.2  p95_non_urgent= 10244.2  max_wait= 10806.0
+B_severity_reference     p50_urgent=    32.9  p95_urgent=   122.9  p95_non_urgent= 16030.1  max_wait= 16630.1
+C_severity_predicted     p50_urgent=    64.9  p95_urgent= 36685.5  p95_non_urgent= 37603.3  max_wait= 57032.8
+C_severity_perturbed     p50_urgent=    29.8  p95_urgent=   468.4  p95_non_urgent= 29374.4  max_wait= 31966.5
+D_aging_predicted        p50_urgent=   644.2  p95_urgent= 34009.4  p95_non_urgent= 35653.4  max_wait= 54881.5
+D_aging_reference        p50_urgent=   572.2  p95_urgent=   667.8  p95_non_urgent= 15688.2  max_wait= 16338.0
+
+== burst, 2 workers (mean over seeds) ==
+A_fifo                   p50_urgent=  1949.7  p95_urgent=  6865.7  p95_non_urgent=  6958.4  max_wait=  7522.1
+B_severity_reference     p50_urgent=    24.7  p95_urgent=   110.3  p95_non_urgent= 10797.2  max_wait= 11171.5
+C_severity_predicted     p50_urgent=    33.3  p95_urgent= 19512.9  p95_non_urgent= 20273.1  max_wait= 36535.6
+C_severity_perturbed     p50_urgent=    21.8  p95_urgent=   259.7  p95_non_urgent= 17690.9  max_wait= 18980.0
+D_aging_predicted        p50_urgent=   599.8  p95_urgent= 18068.3  p95_non_urgent= 18535.7  max_wait= 34451.2
+D_aging_reference        p50_urgent=   549.4  p95_urgent=   650.9  p95_non_urgent= 10537.3  max_wait= 10940.3
+
+== error sweep, medium, 2 workers ==
+A_fifo                   auc=    0.53  p95_urgent=  294.82  p95_non_urgent=  300.96  max_wait=  555.27
+C_severity_predicted     auc=    0.53  p95_urgent=  376.10  p95_non_urgent=  384.98  max_wait= 3399.96
+sigma=0.0                auc=    1.00  p95_urgent=   79.14  p95_non_urgent=  506.94  max_wait=  891.76
+sigma=0.25               auc=    1.00  p95_urgent=   88.08  p95_non_urgent=  653.10  max_wait= 1635.19
+sigma=0.5                auc=    0.91  p95_urgent=  107.04  p95_non_urgent=  637.38  max_wait= 1567.46
+sigma=0.75               auc=    0.81  p95_urgent=  165.85  p95_non_urgent=  597.66  max_wait= 1436.23
+sigma=1.0                auc=    0.73  p95_urgent=  238.63  p95_non_urgent=  556.26  max_wait= 1307.27
+sigma=1.5                auc=    0.65  p95_urgent=  378.92  p95_non_urgent=  497.87  max_wait= 1105.79
+sigma=2.0                auc=    0.60  p95_urgent=  390.52  p95_non_urgent=  471.01  max_wait= 1082.30
+
+== error sweep, overload, 2 workers ==
+A_fifo                   auc=    0.53  p95_urgent=10285.16  p95_non_urgent=10244.15  max_wait=10806.02
+C_severity_predicted     auc=    0.53  p95_urgent=36685.47  p95_non_urgent=37603.27  max_wait=57032.85
+sigma=0.0                auc=    1.00  p95_urgent=  122.87  p95_non_urgent=16030.13  max_wait=16630.12
+sigma=0.25               auc=    1.00  p95_urgent=  156.93  p95_non_urgent=30416.95  max_wait=33130.63
+sigma=0.5                auc=    0.91  p95_urgent=  468.44  p95_non_urgent=29374.36  max_wait=31966.52
+sigma=0.75               auc=    0.81  p95_urgent=16321.44  p95_non_urgent=26602.86  max_wait=28995.79
+sigma=1.0                auc=    0.73  p95_urgent=20248.11  p95_non_urgent=24258.19  max_wait=26230.91
+sigma=1.5                auc=    0.65  p95_urgent=19342.04  p95_non_urgent=20988.81  max_wait=22947.57
+sigma=2.0                auc=    0.60  p95_urgent=18673.79  p95_non_urgent=19584.84  max_wait=21359.17

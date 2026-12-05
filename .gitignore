@@ -1,0 +1,19 @@
+.DS_Store
+__pycache__/
+*.pyc
+.env
+.venv/
+.pytest_cache/
+
+# TAU-USI data and anything derived from it must not be redistributed
+data/
+models/
+output*/
+results/live*/
+
+# LaTeX build files
+docs/*.aux
+docs/*.fdb_latexmk
+docs/*.fls
+docs/*.log
+docs/*.synctex.gz
